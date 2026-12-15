@@ -1,0 +1,66 @@
+name: Release
+
+# Push a tag like v1.0.0 to publish a release.
+# Running it by hand from a branch only builds, and keeps the zip as a run artifact.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false # no dependencies, so no go.sum to key on
+
+      - name: Vet and test
+        run: |
+          go vet .
+          go test -v .
+
+      - name: Build
+        env:
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p dist/wdgt/fonts
+          go build -trimpath -ldflags "-H windowsgui -s -w" -o dist/wdgt/wdgt.exe .
+          cp README.md dist/wdgt/
+          cp fonts/LICENSE-*.txt dist/wdgt/fonts/
+
+      - name: Package
+        run: |
+          name="wdgt-${GITHUB_REF_NAME//\//-}-windows-amd64.zip"
+          cd dist
+          7z a "$name" ./wdgt/*
+          sha256sum "$name" > SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wdgt-windows-amd64
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          # v1.0.0-beta.1 and the like are marked as pre-releases
+          [[ "$GITHUB_REF_NAME" == *-* ]] && flags+=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt \
+            --verify-tag --generate-notes --title "wdgt $GITHUB_REF_NAME" "${flags[@]}"
