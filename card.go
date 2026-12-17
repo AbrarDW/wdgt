@@ -151,7 +151,7 @@ func (a *App) paintCard(gr uintptr, k float32) (float32, float32) {
 		}
 		if asleep {
 			y += 2 * k
-			text("Asleep GPUs wake up for games and GPU apps.", g.fSmall, pad, colLabel)
+			text("Wakes up for games and GPU apps.", g.fSmall, pad, colLabel)
 			y += g.fSmall.line
 		}
 
