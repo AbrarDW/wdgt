@@ -203,3 +203,70 @@ func TestIcons(t *testing.T) {
 	defer f.Close()
 	png.Encode(f, img)
 }
+
+// savePNG writes frames side by side on a transparent background.
+func savePNG(t *testing.T, path string, gap int, frames ...frame) {
+	W, H := -gap, 0
+	for _, f := range frames {
+		W += f.w + gap
+		H = max(H, f.h)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, W, H))
+	ox := 0
+	for _, f := range frames {
+		for i, p := range f.px {
+			img.SetRGBA(ox+i%f.w, i/f.w, color.RGBA{uint8(p >> 16), uint8(p >> 8), uint8(p), uint8(p >> 24)})
+		}
+		ox += f.w + gap
+	}
+	fh, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fh.Close()
+	if err := png.Encode(fh, img); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestScreenshots renders the README images at 2x with demo data.
+func TestScreenshots(t *testing.T) {
+	dir := os.Getenv("WDGT_SHOTS_OUT")
+	if dir == "" {
+		t.Skip("set WDGT_SHOTS_OUT to a folder to write the README images")
+	}
+	a := demoApp()
+	a.dpi, a.cfg.SizePct = 192, 100
+	a.snap.GPUs[1].Util, a.snap.GPUs[1].Active = 64, true
+	a.snap.GPU = 64
+	var dgpu []float64
+	for i := 0; i < 120; i++ {
+		dgpu = push(dgpu, 50+float64((i*5)%9)+float64(i%40)/4)
+	}
+	a.hist.gpu[1], a.hist.gpuMax = dgpu, dgpu
+
+	for _, st := range styleNames {
+		a.cfg.Style = st.id
+		a.hover, a.anim = a.docked(), 0
+		if a.docked() {
+			a.anim = 1
+		}
+		if _, _, ok := a.drawFrame(); !ok {
+			t.Fatalf("drawFrame failed for %s", st.id)
+		}
+		savePNG(t, dir+`\style-`+st.id+`.png`, 0, grab(&a.surf))
+	}
+
+	a.cfg = defaultConfig()
+	a.gfx.fonts(2)
+	a.look.surf.draw(func(gr uintptr) (float32, float32) { return a.paintLook(gr, 2) })
+	savePNG(t, dir+`\settings.png`, 0, grab(&a.look.surf))
+
+	var cards []frame
+	for _, which := range []int{trayCPU, trayGPU, trayRAM, trayBAT} {
+		a.card.which = which
+		a.card.surf.draw(func(gr uintptr) (float32, float32) { return a.paintCard(gr, 2) })
+		cards = append(cards, grab(&a.card.surf))
+	}
+	savePNG(t, dir+`\tray-cards.png`, 24, cards...)
+}
